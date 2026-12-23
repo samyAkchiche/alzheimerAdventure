@@ -12,6 +12,18 @@ const PLATFORM_SPRITES = [
   "floating_three",
 ] as const;
 
+// Ligne (en pixels de l'image) où commence la surface pleine de chaque plateforme.
+// Le haut des images contient des touffes d'herbe transparentes : le corps physique
+// doit commencer sous ces touffes pour que les pieds touchent l'herbe.
+const SURFACE_INSET: Record<(typeof PLATFORM_SPRITES)[number], number> = {
+  floor_one: 12,
+  floor_two: 8,
+  floor_three: 8,
+  floating_one: 4,
+  floating_two: 4,
+  floating_three: 4,
+};
+
 /**
  * Scène du niveau 1 (plateformes).
  * La structure du niveau vient de la carte Tiled public/maps/level-01.json :
@@ -19,10 +31,11 @@ const PLATFORM_SPRITES = [
  * qui nomme le sprite à afficher, et la couche "objects" contient le point "spawn".
  */
 export default class LevelScene extends Phaser.Scene {
-  private player!: Phaser.GameObjects.Rectangle;
+  private player!: Phaser.Physics.Arcade.Sprite;
   private platforms!: Phaser.Physics.Arcade.StaticGroup;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keys!: Record<"Z" | "Q" | "D" | "W" | "A" | "SPACE", Phaser.Input.Keyboard.Key>;
+  private isWalking = false;
 
   constructor() {
     super("Level");
@@ -30,6 +43,13 @@ export default class LevelScene extends Phaser.Scene {
 
   preload() {
     this.load.tilemapTiledJSON("level-01", "maps/level-01.json");
+    // Planche de marche avec canne : 5 images de 89x106 côte à côte (445x106).
+    this.load.spritesheet("player-walk", "sprites/mouvements/player_mouvement_with_weapon.png", {
+      frameWidth: 89,
+      frameHeight: 106,
+    });
+    // Pose à l'arrêt : image 224x152, le personnage occupe la zone 48,24 - 81x104.
+    this.load.image("player-idle", "sprites/player_with_weapon.png");
 
     const base = "sprites/worldOne/platforms/";
     this.load.image("floor_one", `${base}floor_one.png`);
@@ -72,16 +92,33 @@ export default class LevelScene extends Phaser.Scene {
       ) as Phaser.Physics.Arcade.Image;
       platform.setDisplaySize(obj.width, obj.height);
       platform.refreshBody();
+
+      // Le corps physique commence à la surface pleine, pas au haut des touffes d'herbe.
+      const inset = SURFACE_INSET[texture as keyof typeof SURFACE_INSET] ?? 0;
+      const insetScaled = inset * (obj.height / platform.height);
+      const body = platform.body as Phaser.Physics.Arcade.StaticBody;
+      body.setSize(obj.width, obj.height - insetScaled, false);
+      body.setOffset(0, insetScaled);
     });
 
     const spawn = map.findObject("objects", (obj) => obj.name === "spawn");
-    const startX = spawn && "x" in spawn ? spawn.x : 120;
-    const startY = spawn && "y" in spawn ? spawn.y : 740;
+    const startX = spawn && spawn.x !== undefined ? spawn.x : 120;
+    const startY = spawn && spawn.y !== undefined ? spawn.y : 740;
 
-    this.player = this.add.rectangle(startX, startY, 28, 36, 0xfbbf24);
-    this.physics.add.existing(this.player);
-    const body = this.player.body as Phaser.Physics.Arcade.Body;
-    body.setCollideWorldBounds(true);
+    this.textures.get("player-idle").add("idle", 0, 48, 24, 81, 104);
+
+    this.anims.create({
+      key: "player-walk",
+      frames: this.anims.generateFrameNumbers("player-walk", { start: 0, end: 4 }),
+      frameRate: 8,
+      repeat: -1,
+    });
+
+    this.player = this.physics.add.sprite(startX, startY, "player-idle", "idle");
+    // Origine au centre du personnage, en bas : les pieds restent au sol.
+    this.player.setOrigin(0.39, 1);
+    this.player.setCollideWorldBounds(true);
+    this.setPlayerBody(false);
 
     this.physics.add.collider(this.player, this.platforms);
 
@@ -100,6 +137,10 @@ export default class LevelScene extends Phaser.Scene {
     const left = this.cursors.left.isDown || this.keys.Q.isDown || this.keys.A.isDown;
     const right = this.cursors.right.isDown || this.keys.D.isDown;
     body.setVelocityX((right ? 1 : 0) * PLAYER_SPEED - (left ? 1 : 0) * PLAYER_SPEED);
+    const moving = left !== right;
+    if (moving) {
+      this.player.setFlipX(left);
+    }
 
     const jump =
       this.cursors.up.isDown ||
@@ -110,5 +151,29 @@ export default class LevelScene extends Phaser.Scene {
     if (jump && onGround) {
       body.setVelocityY(-JUMP_VELOCITY);
     }
+
+    const shouldWalk = moving && onGround;
+    if (shouldWalk !== this.isWalking) {
+      this.isWalking = shouldWalk;
+      if (shouldWalk) {
+        this.setPlayerBody(true);
+        this.player.anims.play("player-walk", true);
+      } else {
+        this.player.anims.stop();
+        this.player.setTexture("player-idle", "idle");
+        this.setPlayerBody(false);
+      }
+    }
+  }
+
+  /**
+   * Boîte de collision du joueur (30x88, collée aux pieds).
+   * Les images d'arrêt (81x104) et de marche (89x106) n'ont pas la même taille,
+   * donc le décalage change avec la pose.
+   */
+  private setPlayerBody(walking: boolean) {
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.setSize(30, 88);
+    body.setOffset(walking ? 19.7 : 16.6, walking ? 18 : 16);
   }
 }
