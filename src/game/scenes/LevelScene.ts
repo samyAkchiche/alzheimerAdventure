@@ -1,7 +1,30 @@
 import Phaser from "phaser";
+import { playSound } from "../../sound/sound";
+
+type PlayerPose = "idle" | "walk" | "jump";
 
 const PLAYER_SPEED = 220;
 const JUMP_VELOCITY = 640;
+// Distance (px) entre le bas de la carte et la limite de chute : sous cette
+// limite, le joueur est dans un trou et réapparaît au point de départ.
+const FALL_MARGIN = 40;
+// Durées (ms) et couleur du fondu de l'écran lors d'une réapparition.
+const RESPAWN_FADE_OUT_MS = 180;
+const RESPAWN_FADE_IN_MS = 240;
+const FADE_COLOR = [15, 23, 42] as const;
+
+// Chaque pose a sa propre image (taille différente). L'origine et le décalage
+// du corps sont réglés pour que les pieds restent au même endroit (corps 30x88
+// collé aux pieds) quand la pose change.
+const PLAYER_POSES: Record<
+  PlayerPose,
+  { originX: number; originY: number; offsetX: number; offsetY: number }
+> = {
+  idle: { originX: 0.39, originY: 1, offsetX: 16.6, offsetY: 16 },
+  walk: { originX: 0.39, originY: 1, offsetX: 19.7, offsetY: 18 },
+  // Image de saut 139x115 : les pieds sont 2 px au-dessus du bas du cadre.
+  jump: { originX: 39 / 139, originY: 114 / 115, offsetX: 24, offsetY: 26 },
+};
 
 const PLATFORM_SPRITES = [
   "floor_one",
@@ -35,7 +58,10 @@ export default class LevelScene extends Phaser.Scene {
   private platforms!: Phaser.Physics.Arcade.StaticGroup;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keys!: Record<"Z" | "Q" | "D" | "W" | "A" | "SPACE", Phaser.Input.Keyboard.Key>;
-  private isWalking = false;
+  private pose: PlayerPose | null = null;
+  private spawnPoint = { x: 120, y: 740 };
+  private fallLimit = 920;
+  private respawning = false;
 
   constructor() {
     super("Level");
@@ -49,7 +75,9 @@ export default class LevelScene extends Phaser.Scene {
       frameHeight: 106,
     });
     // Pose à l'arrêt : image 224x152, le personnage occupe la zone 48,24 - 81x104.
-    this.load.image("player-idle", "sprites/player_with_weapon.png");
+    this.load.image("player-idle", "sprites/player/player_with_weapon.png");
+    // Pose de saut : image 224x152, le dessin occupe la zone 43,12 - 139x115.
+    this.load.image("player-jump", "sprites/player/player_jump.png");
 
     const base = "sprites/worldOne/platforms/";
     this.load.image("floor_one", `${base}floor_one.png`);
@@ -102,10 +130,14 @@ export default class LevelScene extends Phaser.Scene {
     });
 
     const spawn = map.findObject("objects", (obj) => obj.name === "spawn");
-    const startX = spawn && spawn.x !== undefined ? spawn.x : 120;
-    const startY = spawn && spawn.y !== undefined ? spawn.y : 740;
+    this.spawnPoint = {
+      x: spawn && spawn.x !== undefined ? spawn.x : 120,
+      y: spawn && spawn.y !== undefined ? spawn.y : 740,
+    };
+    this.fallLimit = height - FALL_MARGIN;
 
     this.textures.get("player-idle").add("idle", 0, 48, 24, 81, 104);
+    this.textures.get("player-jump").add("jump", 0, 43, 12, 139, 115);
 
     this.anims.create({
       key: "player-walk",
@@ -114,11 +146,9 @@ export default class LevelScene extends Phaser.Scene {
       repeat: -1,
     });
 
-    this.player = this.physics.add.sprite(startX, startY, "player-idle", "idle");
-    // Origine au centre du personnage, en bas : les pieds restent au sol.
-    this.player.setOrigin(0.39, 1);
+    this.player = this.physics.add.sprite(this.spawnPoint.x, this.spawnPoint.y, "player-idle", "idle");
     this.player.setCollideWorldBounds(true);
-    this.setPlayerBody(false);
+    this.setPlayerPose("idle");
 
     this.physics.add.collider(this.player, this.platforms);
 
@@ -133,6 +163,15 @@ export default class LevelScene extends Phaser.Scene {
 
   update() {
     const body = this.player.body as Phaser.Physics.Arcade.Body;
+
+    // Pendant la réapparition (fondu au noir), le joueur ne répond pas.
+    if (this.respawning) return;
+
+    // Chute dans un trou : retour au point de départ.
+    if (this.player.y > this.fallLimit) {
+      this.respawn();
+      return;
+    }
 
     const left = this.cursors.left.isDown || this.keys.Q.isDown || this.keys.A.isDown;
     const right = this.cursors.right.isDown || this.keys.D.isDown;
@@ -150,30 +189,54 @@ export default class LevelScene extends Phaser.Scene {
     const onGround = body.blocked.down || body.touching.down;
     if (jump && onGround) {
       body.setVelocityY(-JUMP_VELOCITY);
+      playSound("jump");
     }
 
-    const shouldWalk = moving && onGround;
-    if (shouldWalk !== this.isWalking) {
-      this.isWalking = shouldWalk;
-      if (shouldWalk) {
-        this.setPlayerBody(true);
-        this.player.anims.play("player-walk", true);
+    const nextPose: PlayerPose = !onGround ? "jump" : moving ? "walk" : "idle";
+    this.setPlayerPose(nextPose);
+  }
+
+  /** Change la pose du joueur (image, origine et boîte de collision). */
+  private setPlayerPose(pose: PlayerPose) {
+    if (pose === this.pose) return;
+    this.pose = pose;
+
+    const { originX, originY, offsetX, offsetY } = PLAYER_POSES[pose];
+    this.player.setOrigin(originX, originY);
+    if (pose === "walk") {
+      this.player.anims.play("player-walk", true);
+    } else {
+      this.player.anims.stop();
+      if (pose === "jump") {
+        this.player.setTexture("player-jump", "jump");
       } else {
-        this.player.anims.stop();
         this.player.setTexture("player-idle", "idle");
-        this.setPlayerBody(false);
       }
     }
+
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.setSize(30, 88);
+    body.setOffset(offsetX, offsetY);
   }
 
   /**
-   * Boîte de collision du joueur (30x88, collée aux pieds).
-   * Les images d'arrêt (81x104) et de marche (89x106) n'ont pas la même taille,
-   * donc le décalage change avec la pose.
+   * Remet le joueur au point de départ quand il tombe dans un trou.
+   * Un fondu au noir court cache le changement de position.
    */
-  private setPlayerBody(walking: boolean) {
+  private respawn() {
+    this.respawning = true;
     const body = this.player.body as Phaser.Physics.Arcade.Body;
-    body.setSize(30, 88);
-    body.setOffset(walking ? 19.7 : 16.6, walking ? 18 : 16);
+    body.setVelocity(0, 0);
+
+    const camera = this.cameras.main;
+    camera.fadeOut(RESPAWN_FADE_OUT_MS, ...FADE_COLOR);
+    camera.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      body.reset(this.spawnPoint.x, this.spawnPoint.y);
+      this.player.setFlipX(false);
+      this.setPlayerPose("idle");
+      camera.centerOn(this.spawnPoint.x, this.spawnPoint.y);
+      camera.fadeIn(RESPAWN_FADE_IN_MS, ...FADE_COLOR);
+      this.respawning = false;
+    });
   }
 }

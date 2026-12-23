@@ -17,3 +17,6 @@ export function toggleMute(): boolean {
   Howler.mute(muted);
   return muted;
 }
+
+// Sons du jeu.
+registerSound("jump", ["audio/jump.wav"]);
