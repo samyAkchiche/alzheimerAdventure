@@ -1,12 +1,16 @@
 import Phaser from "phaser";
 import { playSound } from "../../sound/sound";
 
-type PlayerPose = "idle" | "walk" | "jump" | "slash";
+type PlayerPose = "idle" | "walk" | "jump" | "slash" | "idle-empty" | "walk-empty";
 
 const PLAYER_SPEED = 220;
 const JUMP_VELOCITY = 640;
 // Durée (ms) pendant laquelle la pose d'attaque reste affichée.
 const ATTACK_DURATION_MS = 250;
+// Lancer du bâton : vitesse (px/s), portée (px) et temps de recharge (ms).
+const THROW_SPEED = 620;
+const THROW_RANGE = 560;
+const THROW_COOLDOWN_MS = 400;
 // Distance (px) entre le bas de la carte et la limite de chute : sous cette
 // limite, le joueur est dans un trou et réapparaît au point de départ.
 const FALL_MARGIN = 40;
@@ -64,6 +68,25 @@ const PLAYER_POSES: Record<
     offsetX: 25.5,
     offsetY: 18,
   },
+  // Sans canne (bâton en vol) : image 64x102, le personnage remplit le cadre.
+  "idle-empty": {
+    texture: "player-idle-empty",
+    frame: "idle",
+    originX: 30 / 64,
+    originY: 1,
+    offsetX: 15,
+    offsetY: 14,
+  },
+  // Marche sans canne : planche "player-walk-empty", cadre 72x104, personnage
+  // centré vers x = 34.
+  "walk-empty": {
+    texture: "player-walk-empty",
+    frame: "",
+    originX: 34 / 72,
+    originY: 1,
+    offsetX: 19,
+    offsetY: 16,
+  },
 };
 
 const PLATFORM_SPRITES = [
@@ -98,15 +121,17 @@ export default class LevelScene extends Phaser.Scene {
   private platforms!: Phaser.Physics.Arcade.StaticGroup;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keys!: Record<
-    "Z" | "Q" | "D" | "W" | "A" | "SPACE" | "J",
+    "Z" | "Q" | "D" | "W" | "A" | "SPACE" | "J" | "K",
     Phaser.Input.Keyboard.Key
   >;
+  private projectiles!: Phaser.Physics.Arcade.Group;
   private pose: PlayerPose | null = null;
   private spawnPoint = { x: 120, y: 740 };
   private fallLimit = 920;
   private respawning = false;
   private attacking = false;
   private attackTimer = 0;
+  private canThrowAt = 0;
 
   constructor() {
     super("Level");
@@ -119,12 +144,21 @@ export default class LevelScene extends Phaser.Scene {
       frameWidth: 89,
       frameHeight: 106,
     });
+    // Planche de marche sans canne : 5 images de 72x104 côte à côte (360x104).
+    this.load.spritesheet("player-walk-empty", "sprites/mouvements/player_mouvement_no_weapon.png", {
+      frameWidth: 72,
+      frameHeight: 104,
+    });
+    // Pose à l'arrêt sans canne : image 64x102.
+    this.load.image("player-idle-empty", "sprites/player/player.png");
     // Pose à l'arrêt : image 224x152, le personnage occupe la zone 48,24 - 81x104.
     this.load.image("player-idle", "sprites/player/player_with_weapon.png");
     // Pose de saut : image 224x152, le dessin occupe la zone 43,12 - 139x115.
     this.load.image("player-jump", "sprites/player/player_jump.png");
     // Attaque à la canne : image 224x152, le dessin occupe la zone 43,21 - 174x106.
     this.load.image("player-slash", "sprites/player/attacks/slash_attack.png");
+    // Bâton lancé : image 224x152, le dessin occupe la zone 135,28 - 74x67.
+    this.load.image("weapon", "sprites/weapon.png");
 
     const base = "sprites/worldOne/platforms/";
     this.load.image("floor_one", `${base}floor_one.png`);
@@ -186,10 +220,18 @@ export default class LevelScene extends Phaser.Scene {
     this.textures.get("player-idle").add("idle", 0, 48, 24, 81, 104);
     this.textures.get("player-jump").add("jump", 0, 43, 12, 139, 115);
     this.textures.get("player-slash").add("slash", 0, 43, 21, 174, 106);
+    this.textures.get("weapon").add("throw", 0, 135, 28, 74, 67);
+    this.textures.get("player-idle-empty").add("idle", 0, 0, 0, 64, 102);
 
     this.anims.create({
       key: "player-walk",
       frames: this.anims.generateFrameNumbers("player-walk", { start: 0, end: 4 }),
+      frameRate: 8,
+      repeat: -1,
+    });
+    this.anims.create({
+      key: "player-walk-empty",
+      frames: this.anims.generateFrameNumbers("player-walk-empty", { start: 0, end: 4 }),
       frameRate: 8,
       repeat: -1,
     });
@@ -200,16 +242,22 @@ export default class LevelScene extends Phaser.Scene {
 
     this.physics.add.collider(this.player, this.platforms);
 
+    // Bâtons lancés (touche K) : pas de gravité, détruits au contact d'une plateforme.
+    this.projectiles = this.physics.add.group({ allowGravity: false });
+    this.physics.add.collider(this.projectiles, this.platforms, (projectile) => {
+      (projectile as Phaser.Physics.Arcade.Image).destroy();
+    });
+
     this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
     this.cameras.main.setDeadzone(200, 150);
 
     const keyboard = this.input.keyboard!;
     this.cursors = keyboard.createCursorKeys();
-    // AZERTY (ZQSD) et QWERTY (WASD), Espace pour sauter, J pour attaquer.
-    this.keys = keyboard.addKeys("Z,Q,D,W,A,SPACE,J") as typeof this.keys;
+    // AZERTY (ZQSD) et QWERTY (WASD), Espace pour sauter, J pour attaquer, K pour lancer.
+    this.keys = keyboard.addKeys("Z,Q,D,W,A,SPACE,J,K") as typeof this.keys;
   }
 
-  update(_time: number, delta: number) {
+  update(time: number, delta: number) {
     const body = this.player.body as Phaser.Physics.Arcade.Body;
 
     // Pendant la réapparition (fondu au noir), le joueur ne répond pas.
@@ -241,7 +289,8 @@ export default class LevelScene extends Phaser.Scene {
     }
 
     // Attaque à la canne : un appui sur J lance une attaque courte.
-    if (Phaser.Input.Keyboard.JustDown(this.keys.J) && !this.attacking) {
+    // Sans canne (bâton en vol), l'attaque n'est pas possible.
+    if (Phaser.Input.Keyboard.JustDown(this.keys.J) && !this.attacking && !this.isWeaponAway()) {
       this.attacking = true;
       this.attackTimer = ATTACK_DURATION_MS;
     }
@@ -252,14 +301,29 @@ export default class LevelScene extends Phaser.Scene {
       }
     }
 
-    const nextPose: PlayerPose = this.attacking
-      ? "slash"
-      : !onGround
-        ? "jump"
-        : moving
-          ? "walk"
-          : "idle";
+    // Lancer du bâton : un appui sur K lance le bâton devant le joueur.
+    if (Phaser.Input.Keyboard.JustDown(this.keys.K) && time >= this.canThrowAt) {
+      this.throwWeapon(time);
+    }
+
+    // Sans canne (bâton en vol), le joueur utilise les images sans canne.
+    const nextPose: PlayerPose = this.isWeaponAway()
+      ? onGround && moving
+        ? "walk-empty"
+        : "idle-empty"
+      : this.attacking
+        ? "slash"
+        : !onGround
+          ? "jump"
+          : moving
+            ? "walk"
+            : "idle";
     this.setPlayerPose(nextPose);
+  }
+
+  /** Vrai quand un bâton lancé est encore en vol : le joueur n'a plus sa canne. */
+  private isWeaponAway() {
+    return this.projectiles.countActive(true) > 0;
   }
 
   /** Change la pose du joueur (image, origine et boîte de collision). */
@@ -269,8 +333,8 @@ export default class LevelScene extends Phaser.Scene {
 
     const { texture, frame, originX, originY, offsetX, offsetY } = PLAYER_POSES[pose];
     this.player.setOrigin(originX, originY);
-    if (pose === "walk") {
-      this.player.anims.play("player-walk", true);
+    if (pose === "walk" || pose === "walk-empty") {
+      this.player.anims.play(pose === "walk" ? "player-walk" : "player-walk-empty", true);
     } else {
       this.player.anims.stop();
       this.player.setTexture(texture, frame);
@@ -281,6 +345,30 @@ export default class LevelScene extends Phaser.Scene {
     body.setOffset(offsetX, offsetY);
   }
 
+  /** Lance le bâton (touche K) : projectile horizontal dans le sens du joueur. */
+  private throwWeapon(time: number) {
+    this.canThrowAt = time + THROW_COOLDOWN_MS;
+    const dir = this.player.flipX ? -1 : 1;
+
+    const weapon = this.projectiles.create(
+      this.player.x + dir * 20,
+      this.player.y - 62,
+      "weapon",
+      "throw",
+    ) as Phaser.Physics.Arcade.Image;
+    weapon.setFlipX(dir === -1);
+    weapon.setVelocityX(dir * THROW_SPEED);
+
+    // Le corps suit le bâton (à droite du cadre, donc à gauche quand l'image est retournée).
+    const body = weapon.body as Phaser.Physics.Arcade.Body;
+    body.setSize(24, 64);
+    body.setOffset(dir === -1 ? 4 : 46, 1);
+
+    this.time.delayedCall((THROW_RANGE / THROW_SPEED) * 1000, () => {
+      if (weapon.active) weapon.destroy();
+    });
+  }
+
   /**
    * Remet le joueur au point de départ quand il tombe dans un trou.
    * Un fondu au noir court cache le changement de position.
@@ -288,6 +376,7 @@ export default class LevelScene extends Phaser.Scene {
   private respawn() {
     this.respawning = true;
     this.attacking = false;
+    this.projectiles.clear(true, true);
     const body = this.player.body as Phaser.Physics.Arcade.Body;
     body.setVelocity(0, 0);
 
