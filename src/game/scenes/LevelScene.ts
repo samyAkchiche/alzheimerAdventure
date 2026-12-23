@@ -1,10 +1,12 @@
 import Phaser from "phaser";
 import { playSound } from "../../sound/sound";
 
-type PlayerPose = "idle" | "walk" | "jump";
+type PlayerPose = "idle" | "walk" | "jump" | "slash";
 
 const PLAYER_SPEED = 220;
 const JUMP_VELOCITY = 640;
+// Durée (ms) pendant laquelle la pose d'attaque reste affichée.
+const ATTACK_DURATION_MS = 250;
 // Distance (px) entre le bas de la carte et la limite de chute : sous cette
 // limite, le joueur est dans un trou et réapparaît au point de départ.
 const FALL_MARGIN = 40;
@@ -18,12 +20,50 @@ const FADE_COLOR = [15, 23, 42] as const;
 // collé aux pieds) quand la pose change.
 const PLAYER_POSES: Record<
   PlayerPose,
-  { originX: number; originY: number; offsetX: number; offsetY: number }
+  {
+    texture: string;
+    frame: string;
+    originX: number;
+    originY: number;
+    offsetX: number;
+    offsetY: number;
+  }
 > = {
-  idle: { originX: 0.39, originY: 1, offsetX: 16.6, offsetY: 16 },
-  walk: { originX: 0.39, originY: 1, offsetX: 19.7, offsetY: 18 },
+  idle: {
+    texture: "player-idle",
+    frame: "idle",
+    originX: 0.39,
+    originY: 1,
+    offsetX: 16.6,
+    offsetY: 16,
+  },
+  // La marche utilise la planche "player-walk" (animation), texture et cadre ignorés.
+  walk: {
+    texture: "player-walk",
+    frame: "",
+    originX: 0.39,
+    originY: 1,
+    offsetX: 19.7,
+    offsetY: 18,
+  },
   // Image de saut 139x115 : les pieds sont 2 px au-dessus du bas du cadre.
-  jump: { originX: 39 / 139, originY: 114 / 115, offsetX: 24, offsetY: 26 },
+  jump: {
+    texture: "player-jump",
+    frame: "jump",
+    originX: 39 / 139,
+    originY: 114 / 115,
+    offsetX: 24,
+    offsetY: 26,
+  },
+  // Image d'attaque 174x106 : le personnage est à gauche, l'arc de slash à droite.
+  slash: {
+    texture: "player-slash",
+    frame: "slash",
+    originX: 40.5 / 174,
+    originY: 1,
+    offsetX: 25.5,
+    offsetY: 18,
+  },
 };
 
 const PLATFORM_SPRITES = [
@@ -57,11 +97,16 @@ export default class LevelScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
   private platforms!: Phaser.Physics.Arcade.StaticGroup;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
-  private keys!: Record<"Z" | "Q" | "D" | "W" | "A" | "SPACE", Phaser.Input.Keyboard.Key>;
+  private keys!: Record<
+    "Z" | "Q" | "D" | "W" | "A" | "SPACE" | "J",
+    Phaser.Input.Keyboard.Key
+  >;
   private pose: PlayerPose | null = null;
   private spawnPoint = { x: 120, y: 740 };
   private fallLimit = 920;
   private respawning = false;
+  private attacking = false;
+  private attackTimer = 0;
 
   constructor() {
     super("Level");
@@ -78,6 +123,8 @@ export default class LevelScene extends Phaser.Scene {
     this.load.image("player-idle", "sprites/player/player_with_weapon.png");
     // Pose de saut : image 224x152, le dessin occupe la zone 43,12 - 139x115.
     this.load.image("player-jump", "sprites/player/player_jump.png");
+    // Attaque à la canne : image 224x152, le dessin occupe la zone 43,21 - 174x106.
+    this.load.image("player-slash", "sprites/player/attacks/slash_attack.png");
 
     const base = "sprites/worldOne/platforms/";
     this.load.image("floor_one", `${base}floor_one.png`);
@@ -138,6 +185,7 @@ export default class LevelScene extends Phaser.Scene {
 
     this.textures.get("player-idle").add("idle", 0, 48, 24, 81, 104);
     this.textures.get("player-jump").add("jump", 0, 43, 12, 139, 115);
+    this.textures.get("player-slash").add("slash", 0, 43, 21, 174, 106);
 
     this.anims.create({
       key: "player-walk",
@@ -157,11 +205,11 @@ export default class LevelScene extends Phaser.Scene {
 
     const keyboard = this.input.keyboard!;
     this.cursors = keyboard.createCursorKeys();
-    // AZERTY (ZQSD) et QWERTY (WASD), plus Espace pour sauter.
-    this.keys = keyboard.addKeys("Z,Q,D,W,A,SPACE") as typeof this.keys;
+    // AZERTY (ZQSD) et QWERTY (WASD), Espace pour sauter, J pour attaquer.
+    this.keys = keyboard.addKeys("Z,Q,D,W,A,SPACE,J") as typeof this.keys;
   }
 
-  update() {
+  update(_time: number, delta: number) {
     const body = this.player.body as Phaser.Physics.Arcade.Body;
 
     // Pendant la réapparition (fondu au noir), le joueur ne répond pas.
@@ -192,7 +240,25 @@ export default class LevelScene extends Phaser.Scene {
       playSound("jump");
     }
 
-    const nextPose: PlayerPose = !onGround ? "jump" : moving ? "walk" : "idle";
+    // Attaque à la canne : un appui sur J lance une attaque courte.
+    if (Phaser.Input.Keyboard.JustDown(this.keys.J) && !this.attacking) {
+      this.attacking = true;
+      this.attackTimer = ATTACK_DURATION_MS;
+    }
+    if (this.attacking) {
+      this.attackTimer -= delta;
+      if (this.attackTimer <= 0) {
+        this.attacking = false;
+      }
+    }
+
+    const nextPose: PlayerPose = this.attacking
+      ? "slash"
+      : !onGround
+        ? "jump"
+        : moving
+          ? "walk"
+          : "idle";
     this.setPlayerPose(nextPose);
   }
 
@@ -201,17 +267,13 @@ export default class LevelScene extends Phaser.Scene {
     if (pose === this.pose) return;
     this.pose = pose;
 
-    const { originX, originY, offsetX, offsetY } = PLAYER_POSES[pose];
+    const { texture, frame, originX, originY, offsetX, offsetY } = PLAYER_POSES[pose];
     this.player.setOrigin(originX, originY);
     if (pose === "walk") {
       this.player.anims.play("player-walk", true);
     } else {
       this.player.anims.stop();
-      if (pose === "jump") {
-        this.player.setTexture("player-jump", "jump");
-      } else {
-        this.player.setTexture("player-idle", "idle");
-      }
+      this.player.setTexture(texture, frame);
     }
 
     const body = this.player.body as Phaser.Physics.Arcade.Body;
@@ -225,6 +287,7 @@ export default class LevelScene extends Phaser.Scene {
    */
   private respawn() {
     this.respawning = true;
+    this.attacking = false;
     const body = this.player.body as Phaser.Physics.Arcade.Body;
     body.setVelocity(0, 0);
 
