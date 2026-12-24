@@ -5,6 +5,9 @@ type PlayerPose = "idle" | "walk" | "jump" | "slash" | "idle-empty" | "walk-empt
 
 const PLAYER_SPEED = 220;
 const JUMP_VELOCITY = 640;
+// Taille (px) de la boîte de collision du joueur, collée aux pieds.
+const BODY_WIDTH = 30;
+const BODY_HEIGHT = 88;
 // Durée (ms) pendant laquelle la pose d'attaque reste affichée.
 const ATTACK_DURATION_MS = 250;
 // Lancer du bâton : vitesse (px/s) et portée (px).
@@ -20,62 +23,65 @@ const FADE_COLOR = [15, 23, 42] as const;
 // Parallaxe du fond : 0 = fixe à l'écran, 1 = suit le décor.
 const BACKGROUND_PARALLAX = 0.25;
 
-// Chaque pose a sa propre image (taille différente). L'origine et le décalage
-// du corps sont réglés pour que les pieds restent au même endroit (corps 30x88
-// collé aux pieds) quand la pose change.
+// Chaque pose a sa propre image (taille différente). L'origine (originX, originY)
+// place le centre du personnage sur la position du joueur, et originY place les
+// pieds au même endroit quand la pose change. Le décalage de la boîte de
+// collision (30x88) se déduit de originX et de la largeur du cadre.
 const PLAYER_POSES: Record<
   PlayerPose,
   {
     texture: string;
     frame: string;
+    frameWidth: number;
     originX: number;
     originY: number;
-    offsetX: number;
     offsetY: number;
   }
 > = {
+  // Image 81x104 (personnage + canne), personnage centré vers x = 31.6.
   idle: {
     texture: "player-idle",
     frame: "idle",
+    frameWidth: 81,
     originX: 0.39,
     originY: 1,
-    offsetX: 16.6,
     offsetY: 16,
   },
   // La marche utilise la planche "player-walk" (animation), texture et cadre ignorés.
+  // Cadre 89x106, personnage centré vers x = 34.7.
   walk: {
     texture: "player-walk",
     frame: "",
+    frameWidth: 89,
     originX: 0.39,
     originY: 1,
-    offsetX: 19.7,
     offsetY: 18,
   },
   // Image de saut 139x115 : les pieds sont 2 px au-dessus du bas du cadre.
   jump: {
     texture: "player-jump",
     frame: "jump",
+    frameWidth: 139,
     originX: 39 / 139,
     originY: 114 / 115,
-    offsetX: 24,
     offsetY: 26,
   },
   // Image d'attaque 174x106 : le personnage est à gauche, l'arc de slash à droite.
   slash: {
     texture: "player-slash",
     frame: "slash",
+    frameWidth: 174,
     originX: 40.5 / 174,
     originY: 1,
-    offsetX: 25.5,
     offsetY: 18,
   },
   // Sans canne (bâton en vol) : image 64x102, le personnage remplit le cadre.
   "idle-empty": {
     texture: "player-idle-empty",
     frame: "idle",
+    frameWidth: 64,
     originX: 30 / 64,
     originY: 1,
-    offsetX: 15,
     offsetY: 14,
   },
   // Marche sans canne : planche "player-walk-empty", cadre 72x104, personnage
@@ -83,12 +89,22 @@ const PLAYER_POSES: Record<
   "walk-empty": {
     texture: "player-walk-empty",
     frame: "",
+    frameWidth: 72,
     originX: 34 / 72,
     originY: 1,
-    offsetX: 19,
     offsetY: 16,
   },
 };
+
+// Arbres neurones du décor (dossier sprites/worldOne/neuron_trees).
+const TREE_SPRITES = [
+  "neuron_tree_one",
+  "neuron_tree_two",
+  "neuron_tree_three",
+  "neuron_tree_four",
+  "green_neuron_tree_one",
+  "green_neuron_tree_two",
+] as const;
 
 const PLATFORM_SPRITES = [
   "floor_one",
@@ -115,7 +131,9 @@ const SURFACE_INSET: Record<(typeof PLATFORM_SPRITES)[number], number> = {
  * Scène du niveau 1 (plateformes).
  * La structure du niveau vient de la carte Tiled public/maps/level-01.json :
  * la couche "platforms" contient des rectangles avec une propriété "texture"
- * qui nomme le sprite à afficher, et la couche "objects" contient le point "spawn".
+ * qui nomme le sprite à afficher, la couche "decor" contient les arbres neurones
+ * (rectangle = zone de l'image, posée sur son bas) et la couche "objects"
+ * contient le point "spawn".
  */
 export default class LevelScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
@@ -128,6 +146,7 @@ export default class LevelScene extends Phaser.Scene {
   >;
   private projectiles!: Phaser.Physics.Arcade.Group;
   private pose: PlayerPose | null = null;
+  private poseFlipped = false;
   private spawnPoint = { x: 120, y: 740 };
   private fallLimit = 920;
   private respawning = false;
@@ -163,6 +182,11 @@ export default class LevelScene extends Phaser.Scene {
     // Bâton lancé : image 224x152, le dessin occupe la zone 135,28 - 74x67.
     this.load.image("weapon", "sprites/weapon.png");
 
+    // Arbres neurones : décor derrière les plateformes.
+    TREE_SPRITES.forEach((name) => {
+      this.load.image(name, `sprites/worldOne/neuron_trees/${name}.png`);
+    });
+
     const base = "sprites/worldOne/platforms/";
     this.load.image("floor_one", `${base}floor_one.png`);
     this.load.image("floor_two", `${base}floor_two.png`);
@@ -190,6 +214,28 @@ export default class LevelScene extends Phaser.Scene {
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize, this);
+    });
+
+    // Arbres neurones (couche "decor") : images sans physique, derrière les
+    // plateformes. Le bas de l'image est posé au bas du rectangle Tiled.
+    const decor = map.getObjectLayer("decor");
+    decor?.objects.forEach((obj) => {
+      const texture = obj.properties?.find(
+        (p: { name: string; value: unknown }) => p.name === "texture",
+      )?.value as string | undefined;
+      if (!texture || !(TREE_SPRITES as readonly string[]).includes(texture)) return;
+      if (
+        obj.x === undefined ||
+        obj.y === undefined ||
+        obj.width === undefined ||
+        obj.height === undefined
+      ) {
+        return;
+      }
+      this.add
+        .image(obj.x + obj.width / 2, obj.y + obj.height, texture)
+        .setOrigin(0.5, 1)
+        .setDepth(-5);
     });
 
     // Plateformes solides créées à partir de la couche d'objets Tiled.
@@ -352,12 +398,22 @@ export default class LevelScene extends Phaser.Scene {
     this.background.setSize(gameSize.width, gameSize.height);
   }
 
-  /** Change la pose du joueur (image, origine et boîte de collision). */
+  /**
+   * Change la pose du joueur (image, origine et boîte de collision).
+   * Quand l'image est retournée (joueur vers la gauche), Phaser la miroite dans
+   * le cadre : l'origine passe de l'autre côté du cadre (1 - originX) pour que
+   * le personnage reste centré sur le joueur, et la boîte de collision suit.
+   */
   private setPlayerPose(pose: PlayerPose) {
-    if (pose === this.pose) return;
+    const flipped = this.player.flipX;
+    if (pose === this.pose && flipped === this.poseFlipped) return;
     this.pose = pose;
+    this.poseFlipped = flipped;
 
-    const { texture, frame, originX, originY, offsetX, offsetY } = PLAYER_POSES[pose];
+    const { texture, frame, frameWidth, originX: facingOriginX, originY, offsetY } =
+      PLAYER_POSES[pose];
+    const originX = flipped ? 1 - facingOriginX : facingOriginX;
+    const offsetX = originX * frameWidth - BODY_WIDTH / 2;
     this.player.setOrigin(originX, originY);
     if (pose === "walk" || pose === "walk-empty") {
       this.player.anims.play(pose === "walk" ? "player-walk" : "player-walk-empty", true);
@@ -367,7 +423,7 @@ export default class LevelScene extends Phaser.Scene {
     }
 
     const body = this.player.body as Phaser.Physics.Arcade.Body;
-    body.setSize(30, 88);
+    body.setSize(BODY_WIDTH, BODY_HEIGHT);
     body.setOffset(offsetX, offsetY);
   }
 
