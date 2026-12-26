@@ -1,0 +1,75 @@
+{
+  "compressionlevel": -1,
+  "height": 30,
+  "width": 80,
+  "infinite": false,
+  "orientation": "orthogonal",
+  "renderorder": "right-down",
+  "tiledversion": "1.11.0",
+  "tileheight": 32,
+  "tilewidth": 32,
+  "type": "map",
+  "version": "1.10",
+  "nextlayerid": 4,
+  "nextobjectid": 30,
+  "tilesets": [],
+  "layers": [
+    {
+      "id": 1,
+      "name": "platforms",
+      "type": "objectgroup",
+      "visible": true,
+      "opacity": 1,
+      "x": 0,
+      "y": 0,
+      "draworder": "topdown",
+      "objects": [
+        { "id": 1, "name": "ground_a", "x": 0, "y": 832, "width": 512, "height": 128, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "floor_one" }] },
+        { "id": 2, "name": "ground_b", "x": 576, "y": 836, "width": 640, "height": 124, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "floor_two" }] },
+        { "id": 3, "name": "ground_c", "x": 1312, "y": 836, "width": 768, "height": 124, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "floor_three" }] },
+        { "id": 4, "name": "ground_d", "x": 2144, "y": 832, "width": 416, "height": 128, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "floor_one" }] },
+        { "id": 5, "name": "platform_a", "x": 700, "y": 700, "width": 192, "height": 68, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "floating_one" }] },
+        { "id": 6, "name": "platform_b", "x": 1450, "y": 660, "width": 224, "height": 68, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "floating_two" }] },
+        { "id": 7, "name": "platform_c", "x": 1900, "y": 720, "width": 160, "height": 68, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "floating_three" }] }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "objects",
+      "type": "objectgroup",
+      "visible": true,
+      "opacity": 1,
+      "x": 0,
+      "y": 0,
+      "draworder": "topdown",
+      "objects": [
+        { "id": 8, "name": "spawn", "x": 80, "y": 830, "point": true, "rotation": 0, "visible": true },
+        { "id": 9, "name": "end", "x": 2512, "y": 844, "point": true, "rotation": 0, "visible": true }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "decor",
+      "type": "objectgroup",
+      "visible": true,
+      "opacity": 1,
+      "x": 0,
+      "y": 0,
+      "draworder": "topdown",
+      "objects": [
+        { "id": 18, "name": "neuron_tree_four", "x": 20, "y": 476, "width": 264, "height": 368, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "neuron_tree_four" }] },
+        { "id": 19, "name": "green_neuron_tree_one", "x": 200, "y": 524, "width": 296, "height": 320, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "green_neuron_tree_one" }] },
+        { "id": 20, "name": "neuron_tree_one", "x": 278, "y": 452, "width": 232, "height": 392, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "neuron_tree_one" }] },
+        { "id": 21, "name": "neuron_tree_three", "x": 590, "y": 460, "width": 312, "height": 384, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "neuron_tree_three" }] },
+        { "id": 22, "name": "green_neuron_tree_two", "x": 880, "y": 492, "width": 324, "height": 352, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "green_neuron_tree_two" }] },
+        { "id": 23, "name": "neuron_tree_two", "x": 900, "y": 460, "width": 280, "height": 384, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "neuron_tree_two" }] },
+        { "id": 24, "name": "neuron_tree_one", "x": 1320, "y": 452, "width": 232, "height": 392, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "neuron_tree_one" }] },
+        { "id": 25, "name": "neuron_tree_four", "x": 1500, "y": 476, "width": 264, "height": 368, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "neuron_tree_four" }] },
+        { "id": 26, "name": "green_neuron_tree_one", "x": 1740, "y": 524, "width": 296, "height": 320, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "green_neuron_tree_one" }] },
+        { "id": 27, "name": "neuron_tree_one", "x": 2150, "y": 452, "width": 232, "height": 392, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "neuron_tree_one" }] },
+        { "id": 28, "name": "neuron_tree_three", "x": 2200, "y": 460, "width": 312, "height": 384, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "neuron_tree_three" }] },
+        { "id": 29, "name": "green_neuron_tree_two", "x": 2236, "y": 492, "width": 324, "height": 352, "rotation": 0, "visible": true, "properties": [{ "name": "texture", "type": "string", "value": "green_neuron_tree_two" }] }
+      ]
+    }
+  ]
+}
