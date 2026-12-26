@@ -22,6 +22,16 @@ const RESPAWN_FADE_IN_MS = 240;
 const FADE_COLOR = [15, 23, 42] as const;
 // Parallaxe du fond : 0 = fixe à l'écran, 1 = suit le décor.
 const BACKGROUND_PARALLAX = 0.25;
+// Boss Amnésie : échelle du sprite et vitesse (px/s) quand il sort par la droite.
+const BOSS_SCALE = 1.1;
+const BOSS_EXIT_SPEED = 55;
+// Durée (ms) entre deux éclairs blancs du boss pendant sa fuite (blessé).
+const BOSS_BLINK_INTERVAL_MS = 110;
+// Taille (px de l'image, avant échelle) de la boîte de collision du boss.
+const BOSS_BODY_WIDTH = 110;
+const BOSS_BODY_HEIGHT = 150;
+const BOSS_TEXTURE_WIDTH = 248;
+const BOSS_TEXTURE_HEIGHT = 350;
 
 // Chaque pose a sa propre image (taille différente). L'origine (originX, originY)
 // place le centre du personnage sur la position du joueur, et originY place les
@@ -133,7 +143,7 @@ const SURFACE_INSET: Record<(typeof PLATFORM_SPRITES)[number], number> = {
  * la couche "platforms" contient des rectangles avec une propriété "texture"
  * qui nomme le sprite à afficher, la couche "decor" contient les arbres neurones
  * (rectangle = zone de l'image, posée sur son bas) et la couche "objects"
- * contient le point "spawn".
+ * contient le point "spawn" (départ) et le point "end" (fin du niveau).
  */
 export default class LevelScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
@@ -147,7 +157,17 @@ export default class LevelScene extends Phaser.Scene {
   private projectiles!: Phaser.Physics.Arcade.Group;
   private pose: PlayerPose | null = null;
   private poseFlipped = false;
-  private spawnPoint = { x: 120, y: 740 };
+  private spawnPoint = { x: 80, y: 830 };
+  private endPoint = { x: 2512, y: 844 };
+  private levelComplete = false;
+  private endText!: Phaser.GameObjects.Text;
+  private itemPos = { x: 2352, y: 612 };
+  private itemPic?: Phaser.GameObjects.Image;
+  private itemTaken = false;
+  private boss?: Phaser.Physics.Arcade.Sprite;
+  private bossExiting = false;
+  private bossBlinkTimer = 0;
+  private worldWidth = 0;
   private fallLimit = 920;
   private respawning = false;
   private attacking = false;
@@ -181,6 +201,10 @@ export default class LevelScene extends Phaser.Scene {
     this.load.image("player-slash", "sprites/player/attacks/slash_attack.png");
     // Bâton lancé : image 224x152, le dessin occupe la zone 135,28 - 74x67.
     this.load.image("weapon", "sprites/weapon.png");
+    // Carte d'identité (objet à récupérer) : image 128x89.
+    this.load.image("id", "sprites/worldOne/ID.png");
+    // Boss Amnésie : image 248x350.
+    this.load.image("amnesia-boss", "sprites/mobs/amnesia_boss.png");
 
     // Arbres neurones : décor derrière les plateformes.
     TREE_SPRITES.forEach((name) => {
@@ -200,6 +224,7 @@ export default class LevelScene extends Phaser.Scene {
     const map = this.make.tilemap({ key: "level-01" });
     const width = map.widthInPixels;
     const height = map.heightInPixels;
+    this.worldWidth = width;
 
     this.physics.world.setBounds(0, 0, width, height);
     this.cameras.main.setBounds(0, 0, width, height);
@@ -278,6 +303,23 @@ export default class LevelScene extends Phaser.Scene {
     };
     this.fallLimit = height - FALL_MARGIN;
 
+    const end = map.findObject("objects", (obj) => obj.name === "end");
+    this.endPoint = {
+      x: end && end.x !== undefined ? end.x : width - 48,
+      y: end && end.y !== undefined ? end.y : height - 116,
+    };
+    this.createEndText();
+
+    const item = map.findObject("objects", (obj) => obj.name === "id");
+    if (item && item.x !== undefined && item.y !== undefined) {
+      this.createItem(item.x, item.y);
+    }
+
+    const boss = map.findObject("objects", (obj) => obj.name === "boss");
+    if (boss && boss.x !== undefined && boss.y !== undefined) {
+      this.createBoss(boss.x, boss.y);
+    }
+
     this.textures.get("player-idle").add("idle", 0, 48, 24, 81, 104);
     this.textures.get("player-jump").add("jump", 0, 43, 12, 139, 115);
     this.textures.get("player-slash").add("slash", 0, 43, 21, 174, 106);
@@ -349,6 +391,56 @@ export default class LevelScene extends Phaser.Scene {
       this.keys.W.isDown ||
       this.keys.SPACE.isDown;
     const onGround = body.blocked.down || body.touching.down;
+
+    // Carte d'identité : récupérée quand le joueur la touche.
+    if (
+      !this.itemTaken &&
+      this.itemPic &&
+      Phaser.Math.Distance.Between(this.player.x, this.player.y - 44, this.itemPos.x, this.itemPos.y) < 46
+    ) {
+      this.itemTaken = true;
+      this.itemPic.destroy();
+      this.showToast("ID trouvé !");
+    }
+
+    // Boss Amnésie : après la récupération de l'ID, il sort lentement par la droite.
+    if (this.boss && this.boss.active) {
+      if (this.itemTaken && !this.bossExiting) {
+        this.bossExiting = true;
+        // Sans gravité, il glisse vers la droite sans tomber au bord du niveau.
+        const body = this.boss.body as Phaser.Physics.Arcade.Body;
+        body.setAllowGravity(false);
+        body.setVelocity(BOSS_EXIT_SPEED, 0);
+        this.bossBlinkTimer = 0;
+      }
+      // Pendant sa fuite, il clignote en blanc comme s'il prenait des dégâts.
+      if (this.bossExiting) {
+        this.bossBlinkTimer += delta;
+        if (Math.floor(this.bossBlinkTimer / BOSS_BLINK_INTERVAL_MS) % 2 === 1) {
+          this.boss.setTintFill(0xffffff);
+        } else {
+          this.boss.clearTint();
+        }
+      }
+      if (this.bossExiting && this.boss.x > this.worldWidth + 120) {
+        this.boss.destroy();
+        this.boss = undefined;
+      }
+    }
+
+    // Fin du niveau : le joueur atteint le drapeau.
+    if (
+      !this.levelComplete &&
+      onGround &&
+      Math.abs(this.player.x - this.endPoint.x) < 24 &&
+      this.player.y >= this.endPoint.y - 8
+    ) {
+      this.levelComplete = true;
+      this.endText
+        .setPosition(this.scale.width / 2, 120)
+        .setVisible(true);
+    }
+
     if (jump && onGround) {
       body.setVelocityY(-JUMP_VELOCITY);
       playSound("jump");
@@ -386,6 +478,66 @@ export default class LevelScene extends Phaser.Scene {
             ? "walk"
             : "idle";
     this.setPlayerPose(nextPose);
+  }
+
+  /** Message de victoire affiché quand le joueur atteint la fin du niveau (point "end"). */
+  private createEndText() {
+    this.endText = this.add
+      .text(0, 0, "Niveau terminé !", {
+        fontFamily: "sans-serif",
+        fontSize: "48px",
+        fontStyle: "bold",
+        color: "#f8fafc",
+        stroke: "#0f172a",
+        strokeThickness: 8,
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(10)
+      .setVisible(false);
+  }
+
+  /** Carte d'identité à récupérer (point "id" de la carte), posée sur la plateforme haute. */
+  private createItem(x: number, y: number) {
+    this.itemPos = { x, y };
+    this.itemPic = this.add.image(x, y, "id").setScale(0.4).setDepth(2);
+    this.tweens.add({
+      targets: this.itemPic,
+      y: y - 6,
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+    });
+  }
+
+  /** Boss Amnésie (point "boss" de la carte) : immobile dans le coin de la fin du niveau. */
+  private createBoss(x: number, y: number) {
+    const boss = this.physics.add.sprite(x, y, "amnesia-boss").setOrigin(0.5, 1);
+    boss.setScale(BOSS_SCALE);
+    boss.setDepth(-2);
+    const body = boss.body as Phaser.Physics.Arcade.Body;
+    body.setSize(BOSS_BODY_WIDTH, BOSS_BODY_HEIGHT);
+    body.setOffset((BOSS_TEXTURE_WIDTH - BOSS_BODY_WIDTH) / 2, BOSS_TEXTURE_HEIGHT - BOSS_BODY_HEIGHT);
+    this.physics.add.collider(boss, this.platforms);
+    this.boss = boss;
+  }
+
+  /** Petit message affiché en haut de l'écran pendant un court instant. */
+  private showToast(message: string) {
+    const toast = this.add
+      .text(this.scale.width / 2, 80, message, {
+        fontFamily: "sans-serif",
+        fontSize: "32px",
+        fontStyle: "bold",
+        color: "#fde68a",
+        stroke: "#0f172a",
+        strokeThickness: 6,
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(10);
+    this.time.delayedCall(1800, () => toast.destroy());
   }
 
   /** Vrai quand un bâton lancé est encore en vol : le joueur n'a plus sa canne. */
