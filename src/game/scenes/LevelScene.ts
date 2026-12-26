@@ -200,35 +200,35 @@ export default class LevelScene extends Phaser.Scene {
         super("Level");
     }
 
-      init(data: { level?: number }) {
-    this.level = data.level ?? 1;
-    // Remise à zéro de l'état (la scène est réutilisée d'un niveau à l'autre).
-    this.hasBoss = false;
-    this.levelComplete = false;
-    this.controlLocked = false;
-    this.leaving = false;
-    this.transitioning = false;
-    this.itemTaken = false;
-    this.itemPic = undefined;
-    this.thoughtBubble = undefined;
-    this.thoughtBubbleFading = false;
-    this.thoughtBubbleText = undefined;
-    this.thoughtBubbleFullText = "";
-    this.thoughtBubbleChars = 0;
-    this.thoughtBubbleCharTimer = 0;
-    this.boss = undefined;
-    this.bossExiting = false;
-    this.respawning = false;
-    this.attacking = false;
-    this.pose = null;
-    this.poseFlipped = false;
-  }
-
-  preload() {
-    for (let i = 1; i <= LEVEL_COUNT; i++) {
-      const key = `level-0${i}`;
-      this.load.tilemapTiledJSON(key, `maps/${key}.json`);
+    init(data: { level?: number }) {
+        this.level = data.level ?? 1;
+        // Remise à zéro de l'état (la scène est réutilisée d'un niveau à l'autre).
+        this.hasBoss = false;
+        this.levelComplete = false;
+        this.controlLocked = false;
+        this.leaving = false;
+        this.transitioning = false;
+        this.itemTaken = false;
+        this.itemPic = undefined;
+        this.thoughtBubble = undefined;
+        this.thoughtBubbleFading = false;
+        this.thoughtBubbleText = undefined;
+        this.thoughtBubbleFullText = "";
+        this.thoughtBubbleChars = 0;
+        this.thoughtBubbleCharTimer = 0;
+        this.boss = undefined;
+        this.bossExiting = false;
+        this.respawning = false;
+        this.attacking = false;
+        this.pose = null;
+        this.poseFlipped = false;
     }
+
+    preload() {
+        for (let i = 1; i <= LEVEL_COUNT; i++) {
+            const key = `level-0${i}`;
+            this.load.tilemapTiledJSON(key, `maps/${key}.json`);
+        }
         // Fond étoilé : image 1440x680, répétée pour remplir l'écran.
         this.load.image("background", "sprites/background.png");
         // Planche de marche avec canne : 5 images de 89x106 côte à côte (445x106).
@@ -284,11 +284,13 @@ export default class LevelScene extends Phaser.Scene {
         );
     }
 
-      create() {
-    // Prévient l'interface (React) du niveau en cours.
-    window.dispatchEvent(new CustomEvent("level-changed", { detail: this.level }));
+    create() {
+        // Prévient l'interface (React) du niveau en cours.
+        window.dispatchEvent(
+            new CustomEvent("level-changed", { detail: this.level }),
+        );
 
-    const map = this.make.tilemap({ key: `level-0${this.level}` });
+        const map = this.make.tilemap({ key: `level-0${this.level}` });
         const width = map.widthInPixels;
         const height = map.heightInPixels;
         this.worldWidth = width;
@@ -397,11 +399,11 @@ export default class LevelScene extends Phaser.Scene {
             this.createItem(item.x, item.y);
         }
 
-            const boss = map.findObject("objects", (obj) => obj.name === "boss");
-    if (boss && boss.x !== undefined && boss.y !== undefined) {
-      this.hasBoss = true;
-      this.createBoss(boss.x, boss.y);
-    }
+        const boss = map.findObject("objects", (obj) => obj.name === "boss");
+        if (boss && boss.x !== undefined && boss.y !== undefined) {
+            this.hasBoss = true;
+            this.createBoss(boss.x, boss.y);
+        }
 
         this.textures.get("player-idle").add("idle", 0, 48, 24, 81, 104);
         this.textures.get("player-jump").add("jump", 0, 43, 12, 139, 115);
@@ -451,7 +453,7 @@ export default class LevelScene extends Phaser.Scene {
 
         // Bulle de pensée au début du niveau 1.
         if (this.level === 1) {
-          this.createThoughtBubble();
+            this.createThoughtBubble();
         }
 
         this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
@@ -476,44 +478,50 @@ export default class LevelScene extends Phaser.Scene {
 
         // Écran d'accueil : le joueur ne répond pas tant que "Jouer" n'est pas cliqué.
         if (!this.registry.get("started")) {
-          body.setVelocityX(0);
-          this.setPlayerPose("idle");
-          return;
+            body.setVelocityX(0);
+            this.setPlayerPose("idle");
+            return;
         }
 
         // Bulle de pensée : le texte s'écrit lettre par lettre, la bulle suit le joueur
         // puis s'efface quand il s'éloigne.
         if (this.thoughtBubble) {
-          this.thoughtBubble.setPosition(this.player.x, this.player.y);
-          if (this.thoughtBubbleText && this.thoughtBubbleChars < this.thoughtBubbleFullText.length) {
-            this.thoughtBubbleCharTimer += delta;
-            while (
-              this.thoughtBubbleCharTimer >= THOUGHT_TYPE_INTERVAL_MS &&
-              this.thoughtBubbleChars < this.thoughtBubbleFullText.length
+            this.thoughtBubble.setPosition(this.player.x, this.player.y);
+            if (
+                this.thoughtBubbleText &&
+                this.thoughtBubbleChars < this.thoughtBubbleFullText.length
             ) {
-              this.thoughtBubbleCharTimer -= THOUGHT_TYPE_INTERVAL_MS;
-              this.thoughtBubbleChars += 1;
+                this.thoughtBubbleCharTimer += delta;
+                while (
+                    this.thoughtBubbleCharTimer >= THOUGHT_TYPE_INTERVAL_MS &&
+                    this.thoughtBubbleChars < this.thoughtBubbleFullText.length
+                ) {
+                    this.thoughtBubbleCharTimer -= THOUGHT_TYPE_INTERVAL_MS;
+                    this.thoughtBubbleChars += 1;
+                }
+                this.thoughtBubbleText.setText(
+                    this.thoughtBubbleFullText.slice(
+                        0,
+                        this.thoughtBubbleChars,
+                    ),
+                );
             }
-            this.thoughtBubbleText.setText(
-              this.thoughtBubbleFullText.slice(0, this.thoughtBubbleChars),
-            );
-          }
-          if (
-            !this.thoughtBubbleFading &&
-            (this.player.x > this.spawnPoint.x + 320 || this.controlLocked)
-          ) {
-            this.thoughtBubbleFading = true;
-            const bubble = this.thoughtBubble;
-            this.tweens.add({
-              targets: bubble,
-              alpha: 0,
-              duration: 300,
-              onComplete: () => {
-                bubble.destroy();
-                this.thoughtBubble = undefined;
-              },
-            });
-          }
+            if (
+                !this.thoughtBubbleFading &&
+                (this.player.x > this.spawnPoint.x + 320 || this.controlLocked)
+            ) {
+                this.thoughtBubbleFading = true;
+                const bubble = this.thoughtBubble;
+                this.tweens.add({
+                    targets: bubble,
+                    alpha: 0,
+                    duration: 300,
+                    onComplete: () => {
+                        bubble.destroy();
+                        this.thoughtBubble = undefined;
+                    },
+                });
+            }
         }
 
         // Boss Amnésie : après la récupération de l'ID, il sort lentement par la droite.
@@ -549,31 +557,34 @@ export default class LevelScene extends Phaser.Scene {
         }
 
         // Niveau terminé : le joueur marche vers la droite, hors de l'écran, jusqu'au
-    // niveau suivant. Pendant cette phase, il ne réapparaît pas s'il tombe.
-    if (this.leaving) {
-      body.setVelocityX(PLAYER_SPEED);
-      this.player.setFlipX(false);
-      this.setPlayerPose(this.isWeaponAway() ? "walk-empty" : "walk");
-      if (this.player.x > this.worldWidth + 80) {
-        this.startNextLevel();
-      }
-      return;
-    }
+        // niveau suivant. Pendant cette phase, il ne réapparaît pas s'il tombe.
+        if (this.leaving) {
+            body.setVelocityX(PLAYER_SPEED);
+            this.player.setFlipX(false);
+            this.setPlayerPose(this.isWeaponAway() ? "walk-empty" : "walk");
+            if (this.player.x > this.worldWidth + 80) {
+                this.startNextLevel();
+            }
+            return;
+        }
 
-    // Chute dans un trou : retour au point de départ.
-    if (this.player.y > this.fallLimit) {
-      this.respawn();
-      return;
-    }
+        // Chute dans un trou : retour au point de départ.
+        if (this.player.y > this.fallLimit) {
+            this.respawn();
+            return;
+        }
 
-    // Niveau terminé : le joueur ne répond plus en attendant le départ.
-    if (this.controlLocked) {
-      body.setVelocityX(0);
-      this.setPlayerPose(this.isWeaponAway() ? "idle-empty" : "idle");
-      return;
-    }
+        // Niveau terminé : le joueur ne répond plus en attendant le départ.
+        if (this.controlLocked) {
+            body.setVelocityX(0);
+            this.setPlayerPose(this.isWeaponAway() ? "idle-empty" : "idle");
+            return;
+        }
 
-    const left = this.cursors.left.isDown || this.keys.Q.isDown || this.keys.A.isDown;
+        const left =
+            this.cursors.left.isDown ||
+            this.keys.Q.isDown ||
+            this.keys.A.isDown;
         const right = this.cursors.right.isDown || this.keys.D.isDown;
         body.setVelocityX(
             (right ? 1 : 0) * PLAYER_SPEED - (left ? 1 : 0) * PLAYER_SPEED,
@@ -608,16 +619,16 @@ export default class LevelScene extends Phaser.Scene {
             this.showToast("ID trouvé !");
         }
 
-            // Niveau sans boss : le joueur atteint la fin du niveau (point "end").
-    if (
-      !this.hasBoss &&
-      !this.levelComplete &&
-      onGround &&
-      Math.abs(this.player.x - this.endPoint.x) < 24 &&
-      this.player.y >= this.endPoint.y - 8
-    ) {
-      this.completeLevel();
-    }
+        // Niveau sans boss : le joueur atteint la fin du niveau (point "end").
+        if (
+            !this.hasBoss &&
+            !this.levelComplete &&
+            onGround &&
+            Math.abs(this.player.x - this.endPoint.x) < 24 &&
+            this.player.y >= this.endPoint.y - 8
+        ) {
+            this.completeLevel();
+        }
 
         if (jump && onGround) {
             body.setVelocityY(-JUMP_VELOCITY);
@@ -666,47 +677,50 @@ export default class LevelScene extends Phaser.Scene {
     }
 
     /** Bulle de pensée du début du niveau 1 : boîte crème et petits carrés vers le joueur.
-   *  Le conteneur est placé sur le joueur (position du joueur = origine). */
-  private createThoughtBubble() {
-    const x = 90;
-    const y = -300;
-    const w = 480;
-    const h = 124;
-    const bubble = this.add.container(this.player.x, this.player.y).setDepth(5);
-    const g = this.add.graphics();
-    // Cadre sombre puis fond crème.
-    g.fillStyle(0x15132b, 1);
-    g.fillRect(x - 4, y - 4, w + 8, h + 8);
-    g.fillStyle(0xf5f0e1, 1);
-    g.fillRect(x, y, w, h);
-    // Petits carrés de pensée crème qui descendent vers le joueur.
-    g.fillStyle(0x15132b, 1);
-    g.fillRect(x + 18, y + h + 24, 24, 24);
-    g.fillRect(x - 10, y + h + 56, 16, 16);
-    g.fillRect(x - 32, y + h + 80, 10, 10);
-    g.fillStyle(0xf5f0e1, 1);
-    g.fillRect(x + 21, y + h + 27, 18, 18);
-    g.fillRect(x - 7, y + h + 59, 10, 10);
-    g.fillRect(x - 30, y + h + 82, 6, 6);
-    bubble.add(g);
+     *  Le conteneur est placé sur le joueur (position du joueur = origine). */
+    private createThoughtBubble() {
+        const x = 90;
+        const y = -300;
+        const w = 480;
+        const h = 124;
+        const bubble = this.add
+            .container(this.player.x, this.player.y)
+            .setDepth(5);
+        const g = this.add.graphics();
+        // Cadre sombre puis fond crème.
+        g.fillStyle(0x15132b, 1);
+        g.fillRect(x - 4, y - 4, w + 8, h + 8);
+        g.fillStyle(0xf5f0e1, 1);
+        g.fillRect(x, y, w, h);
+        // Petits carrés de pensée crème qui descendent vers le joueur.
+        g.fillStyle(0x15132b, 1);
+        g.fillRect(x + 18, y + h + 24, 24, 24);
+        g.fillRect(x - 10, y + h + 56, 16, 16);
+        g.fillRect(x - 32, y + h + 80, 10, 10);
+        g.fillStyle(0xf5f0e1, 1);
+        g.fillRect(x + 21, y + h + 27, 18, 18);
+        g.fillRect(x - 7, y + h + 59, 10, 10);
+        g.fillRect(x - 30, y + h + 82, 6, 6);
+        bubble.add(g);
 
-    const text = this.add.text(x + 28, y + 24, "", {
-      fontFamily: "monospace",
-      fontSize: "26px",
-      fontStyle: "bold",
-      color: "#15132b",
-      lineSpacing: 14,
-    });
-    bubble.add(text);
-    this.thoughtBubble = bubble;
-    this.thoughtBubbleFading = false;
-    this.thoughtBubbleText = text;
-    this.thoughtBubbleFullText = "Où suis-je ?\nQu'est-ce que je fais ?";
-    this.thoughtBubbleChars = 0;
-    this.thoughtBubbleCharTimer = 0;
-  }
+        const text = this.add.text(x + 28, y + 24, "", {
+            fontFamily: "monospace",
+            fontSize: "26px",
+            fontStyle: "bold",
+            color: "#15132b",
+            lineSpacing: 14,
+        });
+        bubble.add(text);
+        this.thoughtBubble = bubble;
+        this.thoughtBubbleFading = false;
+        this.thoughtBubbleText = text;
+        this.thoughtBubbleFullText =
+            "Où suis-je ?\nQu'est-ce que je fais ici ?";
+        this.thoughtBubbleChars = 0;
+        this.thoughtBubbleCharTimer = 0;
+    }
 
-  /** Message de victoire affiché quand le joueur atteint la fin du niveau (point "end"). */
+    /** Message de victoire affiché quand le joueur atteint la fin du niveau (point "end"). */
     private createEndText() {
         this.endText = this.add
             .text(0, 0, "Niveau terminé !", {
@@ -772,35 +786,33 @@ export default class LevelScene extends Phaser.Scene {
     }
 
     /** Fin du niveau : message de victoire, puis le joueur part vers le niveau suivant. */
-  private completeLevel() {
-    if (this.levelComplete) return;
-    this.levelComplete = true;
-    this.controlLocked = true;
-    this.projectiles.clear(true, true);
-    this.endText
-      .setPosition(this.scale.width / 2, 120)
-      .setVisible(true);
-    if (this.level >= LEVEL_COUNT) return;
-    this.time.delayedCall(LEVEL_END_DELAY_MS, () => {
-      this.leaving = true;
-      this.player.setCollideWorldBounds(false);
-    });
-  }
+    private completeLevel() {
+        if (this.levelComplete) return;
+        this.levelComplete = true;
+        this.controlLocked = true;
+        this.projectiles.clear(true, true);
+        this.endText.setPosition(this.scale.width / 2, 120).setVisible(true);
+        if (this.level >= LEVEL_COUNT) return;
+        this.time.delayedCall(LEVEL_END_DELAY_MS, () => {
+            this.leaving = true;
+            this.player.setCollideWorldBounds(false);
+        });
+    }
 
-  /** Fondu au noir puis chargement du niveau suivant. */
-  private startNextLevel() {
-    if (this.transitioning) return;
-    this.transitioning = true;
-    const camera = this.cameras.main;
-    camera.fadeOut(RESPAWN_FADE_OUT_MS, ...FADE_COLOR);
-    camera.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-      if (this.level < LEVEL_COUNT) {
-        this.scene.start("Level", { level: this.level + 1 });
-      }
-    });
-  }
+    /** Fondu au noir puis chargement du niveau suivant. */
+    private startNextLevel() {
+        if (this.transitioning) return;
+        this.transitioning = true;
+        const camera = this.cameras.main;
+        camera.fadeOut(RESPAWN_FADE_OUT_MS, ...FADE_COLOR);
+        camera.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+            if (this.level < LEVEL_COUNT) {
+                this.scene.start("Level", { level: this.level + 1 });
+            }
+        });
+    }
 
-  /** Vrai quand un bâton lancé est encore en vol : le joueur n'a plus sa canne. */
+    /** Vrai quand un bâton lancé est encore en vol : le joueur n'a plus sa canne. */
     private isWeaponAway() {
         return this.projectiles.countActive(true) > 0;
     }
