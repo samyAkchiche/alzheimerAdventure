@@ -42,6 +42,8 @@ const BOSS_TEXTURE_HEIGHT = 350;
 const LEVEL_COUNT = 2;
 // Pause (ms) entre la fin du niveau et le départ du joueur vers le niveau suivant.
 const LEVEL_END_DELAY_MS = 1000;
+// Durée (ms) entre deux lettres de la bulle de pensée (effet machine à écrire).
+const THOUGHT_TYPE_INTERVAL_MS = 35;
 
 // Chaque pose a sa propre image (taille différente). L'origine (originX, originY)
 // place le centre du personnage sur la position du joueur, et originY place les
@@ -165,6 +167,12 @@ export default class LevelScene extends Phaser.Scene {
         Phaser.Input.Keyboard.Key
     >;
     private projectiles!: Phaser.Physics.Arcade.Group;
+    private thoughtBubble?: Phaser.GameObjects.Container;
+    private thoughtBubbleFading = false;
+    private thoughtBubbleText?: Phaser.GameObjects.Text;
+    private thoughtBubbleFullText = "";
+    private thoughtBubbleChars = 0;
+    private thoughtBubbleCharTimer = 0;
     private pose: PlayerPose | null = null;
     private poseFlipped = false;
     private spawnPoint = { x: 80, y: 830 };
@@ -202,6 +210,12 @@ export default class LevelScene extends Phaser.Scene {
     this.transitioning = false;
     this.itemTaken = false;
     this.itemPic = undefined;
+    this.thoughtBubble = undefined;
+    this.thoughtBubbleFading = false;
+    this.thoughtBubbleText = undefined;
+    this.thoughtBubbleFullText = "";
+    this.thoughtBubbleChars = 0;
+    this.thoughtBubbleCharTimer = 0;
     this.boss = undefined;
     this.bossExiting = false;
     this.respawning = false;
@@ -435,6 +449,11 @@ export default class LevelScene extends Phaser.Scene {
             },
         );
 
+        // Bulle de pensée au début du niveau 1.
+        if (this.level === 1) {
+          this.createThoughtBubble();
+        }
+
         this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
         this.cameras.main.setDeadzone(200, 150);
 
@@ -454,6 +473,48 @@ export default class LevelScene extends Phaser.Scene {
 
         // Pendant la réapparition (fondu au noir), le joueur ne répond pas.
         if (this.respawning) return;
+
+        // Écran d'accueil : le joueur ne répond pas tant que "Jouer" n'est pas cliqué.
+        if (!this.registry.get("started")) {
+          body.setVelocityX(0);
+          this.setPlayerPose("idle");
+          return;
+        }
+
+        // Bulle de pensée : le texte s'écrit lettre par lettre, la bulle suit le joueur
+        // puis s'efface quand il s'éloigne.
+        if (this.thoughtBubble) {
+          this.thoughtBubble.setPosition(this.player.x, this.player.y);
+          if (this.thoughtBubbleText && this.thoughtBubbleChars < this.thoughtBubbleFullText.length) {
+            this.thoughtBubbleCharTimer += delta;
+            while (
+              this.thoughtBubbleCharTimer >= THOUGHT_TYPE_INTERVAL_MS &&
+              this.thoughtBubbleChars < this.thoughtBubbleFullText.length
+            ) {
+              this.thoughtBubbleCharTimer -= THOUGHT_TYPE_INTERVAL_MS;
+              this.thoughtBubbleChars += 1;
+            }
+            this.thoughtBubbleText.setText(
+              this.thoughtBubbleFullText.slice(0, this.thoughtBubbleChars),
+            );
+          }
+          if (
+            !this.thoughtBubbleFading &&
+            (this.player.x > this.spawnPoint.x + 320 || this.controlLocked)
+          ) {
+            this.thoughtBubbleFading = true;
+            const bubble = this.thoughtBubble;
+            this.tweens.add({
+              targets: bubble,
+              alpha: 0,
+              duration: 300,
+              onComplete: () => {
+                bubble.destroy();
+                this.thoughtBubble = undefined;
+              },
+            });
+          }
+        }
 
         // Boss Amnésie : après la récupération de l'ID, il sort lentement par la droite.
         // Mis à jour avant le joueur : il continue même quand le joueur est bloqué.
@@ -604,7 +665,48 @@ export default class LevelScene extends Phaser.Scene {
         this.setPlayerPose(nextPose);
     }
 
-    /** Message de victoire affiché quand le joueur atteint la fin du niveau (point "end"). */
+    /** Bulle de pensée du début du niveau 1 : boîte crème et petits carrés vers le joueur.
+   *  Le conteneur est placé sur le joueur (position du joueur = origine). */
+  private createThoughtBubble() {
+    const x = 90;
+    const y = -300;
+    const w = 480;
+    const h = 124;
+    const bubble = this.add.container(this.player.x, this.player.y).setDepth(5);
+    const g = this.add.graphics();
+    // Cadre sombre puis fond crème.
+    g.fillStyle(0x15132b, 1);
+    g.fillRect(x - 4, y - 4, w + 8, h + 8);
+    g.fillStyle(0xf5f0e1, 1);
+    g.fillRect(x, y, w, h);
+    // Petits carrés de pensée crème qui descendent vers le joueur.
+    g.fillStyle(0x15132b, 1);
+    g.fillRect(x + 18, y + h + 24, 24, 24);
+    g.fillRect(x - 10, y + h + 56, 16, 16);
+    g.fillRect(x - 32, y + h + 80, 10, 10);
+    g.fillStyle(0xf5f0e1, 1);
+    g.fillRect(x + 21, y + h + 27, 18, 18);
+    g.fillRect(x - 7, y + h + 59, 10, 10);
+    g.fillRect(x - 30, y + h + 82, 6, 6);
+    bubble.add(g);
+
+    const text = this.add.text(x + 28, y + 24, "", {
+      fontFamily: "monospace",
+      fontSize: "26px",
+      fontStyle: "bold",
+      color: "#15132b",
+      lineSpacing: 14,
+    });
+    bubble.add(text);
+    this.thoughtBubble = bubble;
+    this.thoughtBubbleFading = false;
+    this.thoughtBubbleText = text;
+    this.thoughtBubbleFullText = "Où suis-je ?\nQu'est-ce que je fais ?";
+    this.thoughtBubbleChars = 0;
+    this.thoughtBubbleCharTimer = 0;
+  }
+
+  /** Message de victoire affiché quand le joueur atteint la fin du niveau (point "end"). */
     private createEndText() {
         this.endText = this.add
             .text(0, 0, "Niveau terminé !", {

@@ -221,7 +221,10 @@ export default function App() {
           <p className="text-slate-300">Un voyage à travers les souvenirs.</p>
           <button
             type="button"
-            onClick={() => setStarted(true)}
+            onClick={() => {
+              game?.registry.set("started", true);
+              setStarted(true);
+            }}
             className="rounded-xl bg-amber-400 px-8 py-3 text-lg font-semibold text-slate-900 shadow-lg transition hover:bg-amber-300"
           >
             Jouer
