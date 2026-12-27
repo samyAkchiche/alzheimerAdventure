@@ -20,5 +20,12 @@ export function toggleMute(): boolean {
 
 // Sons du jeu.
 registerSound("jump", ["audio/jump.wav"]);
-// Musique d'ambiance en boucle.
-registerSound("ambiance", ["audio/background_ambiant.wav"], true);
+// Musique d'ambiance en boucle : fichiers compressés (ogg puis mp3 selon le
+// navigateur). On utilise l'élément audio HTML5 pour que la lecture démarre
+// pendant le téléchargement au lieu d'attendre tout le fichier.
+sounds["ambiance"] = new Howl({
+  src: ["audio/background_ambiant.ogg", "audio/background_ambiant.mp3"],
+  loop: true,
+  html5: true,
+  preload: true,
+});
