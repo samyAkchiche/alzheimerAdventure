@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type Phaser from "phaser";
 import PhaserGame from "./game/PhaserGame";
-import { toggleMute } from "./sound/sound";
+import { playSound, toggleMute } from "./sound/sound";
 
 const LEVELS: Record<number, { world: string; name: string; quest?: string }> = {
   1: {
@@ -224,6 +224,8 @@ export default function App() {
             onClick={() => {
               game?.registry.set("started", true);
               setStarted(true);
+              // La musique démarre au clic sur "Jouer" (le navigateur exige un clic).
+              playSound("ambiance");
             }}
             className="rounded-xl bg-amber-400 px-8 py-3 text-lg font-semibold text-slate-900 shadow-lg transition hover:bg-amber-300"
           >

@@ -20,3 +20,5 @@ export function toggleMute(): boolean {
 
 // Sons du jeu.
 registerSound("jump", ["audio/jump.wav"]);
+// Musique d'ambiance en boucle.
+registerSound("ambiance", ["audio/background_ambiant.wav"], true);
