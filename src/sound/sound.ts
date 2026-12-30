@@ -12,6 +12,17 @@ export function playSound(key: string) {
   sounds[key]?.play();
 }
 
+// Met un son en pause (la position est gardée).
+export function pauseSound(key: string) {
+  sounds[key]?.pause();
+}
+
+// Relance un son en pause, sans le relancer s'il joue déjà.
+export function resumeSound(key: string) {
+  const sound = sounds[key];
+  if (sound && !sound.playing()) sound.play();
+}
+
 export function toggleMute(): boolean {
   muted = !muted;
   Howler.mute(muted);

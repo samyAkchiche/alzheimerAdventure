@@ -262,8 +262,8 @@ export default class LevelScene extends Phaser.Scene {
         );
         // Bâton lancé : image 224x152, le dessin occupe la zone 135,28 - 74x67.
         this.load.image("weapon", "sprites/weapon.png");
-        // Carte d'identité (objet à récupérer) : image 128x89.
-        this.load.image("id", "sprites/worldOne/ID.png");
+        // Lunettes (objet à récupérer dans le monde 1) : image 128x64.
+        this.load.image("glasses", "sprites/worldOne/glasses_collectible.png");
         // Boss Amnésie : image 248x350.
         this.load.image("amnesia-boss", "sprites/mobs/amnesia_boss.png");
 
@@ -616,7 +616,7 @@ export default class LevelScene extends Phaser.Scene {
             // Le joueur ne bouge plus jusqu'au niveau suivant.
             this.controlLocked = true;
             this.itemPic.destroy();
-            this.showToast("ID trouvé !");
+            this.showToast("Lunettes trouvées !");
         }
 
         // Niveau sans boss : le joueur atteint la fin du niveau (point "end").
@@ -737,10 +737,10 @@ export default class LevelScene extends Phaser.Scene {
             .setVisible(false);
     }
 
-    /** Carte d'identité à récupérer (point "id" de la carte), posée sur la plateforme haute. */
+    /** Lunettes à récupérer (point "id" de la carte), posées sur la plateforme haute. */
     private createItem(x: number, y: number) {
         this.itemPos = { x, y };
-        this.itemPic = this.add.image(x, y, "id").setScale(0.4).setDepth(2);
+        this.itemPic = this.add.image(x, y, "glasses").setScale(0.5).setDepth(2);
         this.tweens.add({
             targets: this.itemPic,
             y: y - 6,

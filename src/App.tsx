@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type Phaser from "phaser";
 import PhaserGame from "./game/PhaserGame";
-import { playSound, toggleMute } from "./sound/sound";
+import { pauseSound, playSound, resumeSound, toggleMute } from "./sound/sound";
 
 const LEVELS: Record<number, { world: string; name: string; quest?: string }> = {
   1: {
     world: "MONDE 01 / L'ÉVEIL",
     name: "Le Jardin des synapses",
-    quest: "Retrouver sa carte d'identité",
+    quest: "Retrouver ses lunettes",
   },
   2: {
     world: "MONDE 01 / L'ÉVEIL",
@@ -45,6 +45,9 @@ export default function App() {
 
   const setPause = (value: boolean) => {
     setPaused(value);
+    // La musique d'ambiance s'arrête avec le menu pause et reprend après.
+    if (value) pauseSound("ambiance");
+    else resumeSound("ambiance");
     if (!game) return;
     if (value) game.scene.pause("Level");
     else game.scene.resume("Level");
@@ -52,6 +55,7 @@ export default function App() {
 
   const restartLevel = () => {
     setPaused(false);
+    resumeSound("ambiance");
     if (!game) return;
     const scene = game.scene.getScene("Level");
     if (!scene) return;
