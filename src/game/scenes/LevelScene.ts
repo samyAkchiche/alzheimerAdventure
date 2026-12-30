@@ -617,6 +617,10 @@ export default class LevelScene extends Phaser.Scene {
             this.controlLocked = true;
             this.itemPic.destroy();
             this.showToast("Lunettes trouvées !");
+            // Cinématique des lunettes : la scène se met en pause, l'interface
+            // (React) joue la vidéo puis relance la scène.
+            this.scene.pause();
+            window.dispatchEvent(new CustomEvent("glasses-cutscene"));
         }
 
         // Niveau sans boss : le joueur atteint la fin du niveau (point "end").

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type Phaser from "phaser";
 import PhaserGame from "./game/PhaserGame";
 import { pauseSound, playSound, resumeSound, toggleMute } from "./sound/sound";
@@ -31,6 +31,9 @@ export default function App() {
   const [hudVisible, setHudVisible] = useState(false);
   const [level, setLevel] = useState(1);
   const [game, setGame] = useState<Phaser.Game | null>(null);
+  const [cutscene, setCutscene] = useState(false);
+  const [videoVisible, setVideoVisible] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const info = LEVELS[level] ?? LEVELS[1];
 
   // Le niveau en cours est envoyé par la scène Phaser.
@@ -42,6 +45,62 @@ export default function App() {
     window.addEventListener("level-changed", onLevelChanged);
     return () => window.removeEventListener("level-changed", onLevelChanged);
   }, []);
+
+  // La scène demande la cinématique des lunettes après la collecte de l'objet.
+  useEffect(() => {
+    const onCutscene = () => {
+      setCutscene(true);
+      pauseSound("ambiance");
+    };
+    window.addEventListener("glasses-cutscene", onCutscene);
+    return () => window.removeEventListener("glasses-cutscene", onCutscene);
+  }, []);
+
+  // Lance la vidéo de la cinématique (sans son si le navigateur le refuse).
+  // La vidéo est déjà préchargée (élément toujours présent dans la page).
+  // Entrée progressive : l'écran passe au noir (500 ms), puis la vidéo
+  // apparaît en fondu (700 ms) et son volume monte doucement (800 ms).
+  useEffect(() => {
+    if (!cutscene) return;
+    const video = videoRef.current;
+    if (!video) return;
+    video.pause();
+    video.currentTime = 0;
+    video.volume = 0;
+    let frame = 0;
+    const startDelay = window.setTimeout(() => {
+      setVideoVisible(true);
+      const rampStart = performance.now();
+      const ramp = (now: number) => {
+        video.volume = Math.min(1, (now - rampStart) / 800);
+        if (now - rampStart < 800 && !video.paused) {
+          frame = requestAnimationFrame(ramp);
+        }
+      };
+      video
+        .play()
+        .then(() => {
+          frame = requestAnimationFrame(ramp);
+        })
+        .catch(() => {
+          video.muted = true;
+          video.volume = 1;
+          video.play().catch(() => undefined);
+        });
+    }, 450);
+    return () => {
+      window.clearTimeout(startDelay);
+      cancelAnimationFrame(frame);
+    };
+  }, [cutscene]);
+
+  const closeCutscene = () => {
+    videoRef.current?.pause();
+    setVideoVisible(false);
+    setCutscene(false);
+    resumeSound("ambiance");
+    game?.scene.resume("Level");
+  };
 
   const setPause = (value: boolean) => {
     setPaused(value);
@@ -91,6 +150,7 @@ export default function App() {
   useEffect(() => {
     if (!started) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (cutscene) return;
       if (event.key === "Escape" || event.key.toLowerCase() === "p") {
         event.preventDefault();
         setPause(!paused);
@@ -98,7 +158,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [started, paused, game]);
+  }, [started, paused, game, cutscene]);
 
   return (
     <div className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-slate-950 text-slate-100">
@@ -190,6 +250,36 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Cinématique des lunettes (après la collecte). L'élément vidéo reste
+          toujours dans la page, caché, pour que la vidéo soit préchargée. */}
+      <div
+        className={`absolute inset-0 z-40 flex items-center justify-center bg-black transition-opacity duration-500 ${
+          cutscene ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
+        <video
+          ref={videoRef}
+          src="sprites/worldOne/cutscenes/glasses_cutscene.mp4"
+          preload="auto"
+          className={`h-full w-full object-contain transition-opacity duration-700 ${
+            videoVisible ? "opacity-100" : "opacity-0"
+          }`}
+          playsInline
+          onEnded={closeCutscene}
+        />
+        {cutscene && (
+          <button
+            type="button"
+            onClick={closeCutscene}
+            className={`absolute bottom-6 right-6 border border-slate-600 bg-black/70 px-4 py-2 font-mono text-xs tracking-[0.2em] text-slate-200 transition-opacity delay-700 duration-500 hover:bg-slate-800 ${
+              videoVisible ? "opacity-100" : "opacity-0"
+            }`}
+          >
+            PASSER
+          </button>
+        )}
+      </div>
 
       {/* Menu pause */}
       {started && paused && (
